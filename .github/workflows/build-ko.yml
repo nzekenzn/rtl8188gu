@@ -17,69 +17,65 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl jq unzip xz-utils file
 
-      - name: Fetch toolchain and linux-4.9.37
+      - name: Unpack toolchain and find compiler
         run: |
           set -e
-          mkdir -p /tmp/work/tc/extracted /tmp/work/ksrc
+          mkdir -p /tmp/work/tc/extracted
 
           curl -fsSL "https://github.com/OpenIPC/toolchains/releases/download/v1/arm-himix100-linux.tgz" \
             -o /tmp/work/tc/tc.archive
+
+          # Распаковываем внешний и возможный вложенный tar/tgz/tar.bz2
           tar -xzf /tmp/work/tc/tc.archive -C /tmp/work/tc/extracted 2>/dev/null || true
-          gunzip -c /tmp/work/tc/tc.archive > /tmp/work/tc/stage1.bin 2>/dev/null || true
-          tar -xf /tmp/work/tc/stage1.bin -C /tmp/work/tc/extracted 2>/dev/null || true
+          find /tmp/work/tc/extracted -maxdepth 3 -type f \( -name "*.tgz" -o -name "*.tar.gz" -o -name "*.tar.xz" -o -name "*.tar.bz2" \) \
+            -exec sh -c 'tar -xf "$1" -C /tmp/work/tc/extracted' _ {} \;
 
-          echo "=== Binaries inside extracted toolchain ==="
-          find /tmp/work/tc/extracted -type f -executable | grep -E "gcc$|ld$|make$" | tee /tmp/work/bins.txt
+          echo "=== All files inside extracted (up to depth 4) ==="
+          find /tmp/work/tc/extracted -maxdepth 4 | tee /tmp/work/tc_tree.txt
 
-          GCC_BIN=$(grep -E "arm-.*-gcc$" /tmp/work/bins.txt | head -n 1 || true)
-          [ -z "$GCC_BIN" ] && GCC_BIN=$(grep -E "gcc$" /tmp/work/bins.txt | head -n 1 || true)
-          echo "Selected GCC_BIN: ${GCC_BIN:-none}"
+          echo "=== All *gcc* binaries ==="
+          find /tmp/work/tc/extracted -type f -name "*gcc*" | tee /tmp/work/gcc_list.txt
 
-          if [ -n "$GCC_BIN" ]; then
-            GCC_DIR=$(dirname "$GCC_BIN")
-            GCC_NAME=$(basename "$GCC_BIN")
-            CROSS_PREFIX="${GCC_DIR}/${GCC_NAME%gcc}"
-            echo "$GCC_DIR" >> "$GITHUB_PATH"
-            echo "CROSS_PREFIX=$CROSS_PREFIX" >> "$GITHUB_ENV"
-            "$GCC_BIN" --version | head -n 3
-          fi
+          GCC_BIN=$(grep -E "/(arm-[a-z0-9_.-]+-)?gcc$" /tmp/work/gcc_list.txt | head -n 1 || true)
+          [ -z "$GCC_BIN" ] && GCC_BIN=$(head -n 1 /tmp/work/gcc_list.txt || true)
+          echo "Selected GCC_BIN: ${GCC_BIN:-NOT_FOUND}"
+          test -n "$GCC_BIN"
 
-          echo "=== Downloading linux-4.9.37.tar.xz ==="
+          GCC_DIR=$(dirname "$GCC_BIN")
+          GCC_BASE=$(basename "$GCC_BIN")
+          PREFIX_NAME="${GCC_BASE%gcc}"
+          echo "CROSS_COMPILE=${GCC_DIR}/${PREFIX_NAME}" >> "$GITHUB_ENV"
+          echo "$GCC_DIR" >> "$GITHUB_PATH"
+          "$GCC_BIN" -v 2>&1 | tail -n 5
+
+      - name: Fetch linux-4.9.37 and prepare kernel tree
+        run: |
+          set -e
+          mkdir -p /tmp/work/ksrc
           curl -fsSL --connect-timeout 20 --max-time 180 \
             "https://www.kernel.org/pub/linux/kernel/v4.x/linux-4.9.37.tar.xz" -o /tmp/work/linux-4.9.37.tar.xz \
             || curl -fsSL --connect-timeout 20 --max-time 180 \
             "https://cdn.kernel.org/pub/linux/kernel/v4.x/linux-4.9.37.tar.xz" -o /tmp/work/linux-4.9.37.tar.xz
           tar -xf /tmp/work/linux-4.9.37.tar.xz -C /tmp/work/ksrc --strip-components=1
 
-      - name: Configure driver Makefile and build .ko
-        run: |
-          set -e
           KSRC=/tmp/work/ksrc
-          CROSS="${CROSS_PREFIX:-arm-linux-}"
-          echo "Building with ARCH=arm CROSS_COMPILE=$CROSS KSRC=$KSRC"
-
-          # Включаем CONFIG_RTL8710B (8188GU) в Makefile, если он там настраивается через CONFIG_RTL8710B
-          if grep -q "CONFIG_RTL8710B" Makefile; then
-            sed -i -E 's/^(CONFIG_RTL8710B\s*\??=).*/\1y/' Makefile || true
-          fi
-
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" allnoconfig
-          scripts/config --file "$KSRC/.config" \
+          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" multi_v7_defconfig
+          ./scripts/config --file "$KSRC/.config" \
             -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e MAC80211 \
             2>/dev/null || true
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" olddefconfig >/dev/null 2>&1 || true
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" modules_prepare -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log || true
+          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" modules_prepare -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
 
-          make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS" KSRC="$KSRC" \
-            KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function" \
-            -j"$(nproc)" 2>&1 | tee /tmp/work/build.log || true
-
-      - name: Collect .ko and logs
-        if: always()
+      - name: Build driver module
         run: |
-          mkdir -p /tmp/work/artifacts
-          find "$PWD" /tmp/work -name "*.ko" -exec cp -v {} /tmp/work/artifacts/ \; || true
-          ls -lh /tmp/work/artifacts/ || true
+          set -e
+          if grep -q "CONFIG_RTL8710B" Makefile; then
+            sed -i -E 's/^(CONFIG_RTL8710B\s*\??=).*/\1y/' Makefile
+          fi
+
+          make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" KSRC="/tmp/work/ksrc" \
+            KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function" \
+            -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
 
       - name: Upload artifacts
         if: always()
@@ -87,8 +83,7 @@ jobs:
         with:
           name: openipc-8188gu-ko
           path: |
-            /tmp/work/artifacts/*
-            /tmp/work/bins.txt
-            /tmp/work/prep.log
-            /tmp/work/build.log
+            **/*.ko
+            /tmp/work/*.txt
+            /tmp/work/*.log
           if-no-files-found: warn
