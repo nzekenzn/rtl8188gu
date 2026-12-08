@@ -12,8 +12,10 @@ jobs:
       - name: Checkout driver
         uses: actions/checkout@v4
 
-      - name: Check toolchain and kernel sources
+      - name: List toolchain assets and kernel sources
         run: |
-          echo "Checking OpenIPC toolchains and hi3516ev200 sources..."
-          curl -fsSL https://api.github.com/repos/OpenIPC/toolchains/releases | head -n 40
-          ls -la
+          curl -fsSL https://api.github.com/repos/OpenIPC/toolchains/releases/tags/v1 \
+            | grep -E '"name":|"browser_download_url":'
+          echo "--- Checking hi3516ev200 / kernel 4.9.37 sources ---"
+          curl -fsSL https://api.github.com/repos/OpenIPC/firmware/releases/latest \
+            | grep -E '"tag_name":|"name":|"browser_download_url":' | head -n 40
