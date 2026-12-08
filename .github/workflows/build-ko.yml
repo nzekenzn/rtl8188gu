@@ -14,8 +14,10 @@ jobs:
 
       - name: List toolchain assets and kernel sources
         run: |
+          echo "=== OpenIPC/toolchains v1 assets ==="
           curl -fsSL https://api.github.com/repos/OpenIPC/toolchains/releases/tags/v1 \
             | grep -E '"name":|"browser_download_url":'
-          echo "--- Checking hi3516ev200 / kernel 4.9.37 sources ---"
-          curl -fsSL https://api.github.com/repos/OpenIPC/firmware/releases/latest \
-            | grep -E '"tag_name":|"name":|"browser_download_url":' | head -n 40
+
+          echo "=== OpenIPC/kernel branches/tags ==="
+          curl -fsSL https://api.github.com/repos/OpenIPC/kernel/tags | grep '"name":' | head -n 30 || true
+          curl -fsSL https://api.github.com/repos/OpenIPC/kernel/branches | grep '"name":' | head -n 30 || true
