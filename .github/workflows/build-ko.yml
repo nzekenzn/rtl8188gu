@@ -17,9 +17,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl jq unzip xz-utils
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl jq unzip xz-utils file
 
-      - name: Fetch OpenIPC toolchain and kernel 4.9.37 sources
+      - name: Inspect toolchain and fetch linux-4.9.37
         run: |
           set -e
           mkdir -p /tmp/work/tc /tmp/work/ksrc
@@ -35,57 +35,27 @@ jobs:
           echo "Selected toolchain URL: $TC_URL"
           curl -fsSL "$TC_URL" -o /tmp/work/tc/tc.archive
           file /tmp/work/tc/tc.archive
+
+          # Пробуем распаковать tar.gz / tgz / tar.xz / zip или заглянуть внутрь
           mkdir -p /tmp/work/tc/extracted
-          tar -xf /tmp/work/tc/tc.archive -C /tmp/work/tc/extracted 2>/dev/null || unzip -q /tmp/work/tc/tc.archive -d /tmp/work/tc/extracted
-
-          echo "=== Searching for arm-*-gcc ==="
-          GCC_BIN=$(find /tmp/work/tc/extracted -type f -name "arm-*-gcc" | head -n 1)
-          echo "Found GCC: $GCC_BIN"
-          [ -n "$GCC_BIN" ] && CROSS_PREFIX="${GCC_BIN%gcc}" || CROSS_PREFIX=""
-          echo "CROSS_PREFIX=$CROSS_PREFIX"
-          echo "CROSS_PREFIX=$CROSS_PREFIX" >> "$GITHUB_ENV"
-          [ -n "$GCC_BIN" ] && echo "$(dirname "$GCC_BIN")" >> "$GITHUB_PATH"
-
-          echo "=== Fetching OpenIPC/kernel 4.9.37 ==="
-          curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/OpenIPC/kernel/tarball/master" -o /tmp/work/kernel.tar.gz \
-            || curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/OpenIPC/kernel/tarball/main" -o /tmp/work/kernel.tar.gz
-          tar -xzf /tmp/work/kernel.tar.gz -C /tmp/work/ksrc --strip-components=1
-          ls -la /tmp/work/ksrc | head -n 30
-
-      - name: Prepare kernel and build module
-        run: |
-          set -e
-          KSRC=/tmp/work/ksrc
-          CROSS="${CROSS_PREFIX:-arm-linux-}"
-          echo "Using ARCH=arm CROSS_COMPILE=$CROSS KSRC=$KSRC"
-
-          DEFCONFIG=$(find "$KSRC/arch/arm/configs" -maxdepth 2 -type f -iname "*hi3516ev200*" -o -iname "*3516ev200*" | head -n 1)
-          echo "Defconfig: ${DEFCONFIG:-none}"
-          if [ -n "$DEFCONFIG" ]; then
-            make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" "$(basename "$DEFCONFIG")"
+          if tar -tzf /tmp/work/tc/tc.archive >/dev/null 2>&1; then
+            tar -xzf /tmp/work/tc/tc.archive -C /tmp/work/tc/extracted
+          elif tar -tf /tmp/work/tc/tc.archive >/dev/null 2>&1; then
+            tar -xf /tmp/work/tc/tc.archive -C /tmp/work/tc/extracted
+          elif unzip -q /tmp/work/tc/tc.archive -d /tmp/work/tc/extracted 2>/dev/null; then
+            true
           else
-            make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" multi_v7_defconfig || true
+            # Если внутри лежит ещё один архив (например .tgz/.tar.xz), распакуем его
+            gunzip -c /tmp/work/tc/tc.archive > /tmp/work/tc/stage1.bin || true
+            file /tmp/work/tc/stage1.bin
+            tar -xf /tmp/work/tc/stage1.bin -C /tmp/work/tc/extracted 2>/dev/null || true
           fi
 
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS" modules_prepare -j"$(nproc)" || true
+          echo "=== Extracted top-level & gcc binaries ==="
+          ls -la /tmp/work/tc/extracted
+          find /tmp/work/tc/extracted -maxdepth 4 -executable -type f | grep -E "gcc$|ld$|make$" | head -n 30 || true
 
-          make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS" KSRC="$KSRC" \
-            KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes" \
-            -j"$(nproc)" | tee /tmp/work/build.log
-
-      - name: Collect built .ko modules
-        if: always()
-        run: |
-          mkdir -p /tmp/work/artifacts
-          find "$PWD" /tmp/work -name "*.ko" -exec cp -v {} /tmp/work/artifacts/ \; || true
-          ls -lh /tmp/work/artifacts/ || true
-
-      - name: Upload artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: openipc-8188gu-ko
-          path: |
-            /tmp/work/artifacts/*
-            /tmp/work/build.log
-          if-no-files-found: warn
+          echo "=== Fetching linux-4.9.37 ==="
+          curl -fsSL "https://mirrors.edge.kernel.org/pub/linux/kernel/v4.x/linux-4.9.37.tar.xz" -o /tmp/work/linux-4.9.37.tar.xz
+          tar -xf /tmp/work/linux-4.9.37.tar.xz -C /tmp/work/ksrc --strip-components=1
+          ls -la /tmp/work/ksrc | head -n 20
