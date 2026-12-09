@@ -70,7 +70,7 @@ jobs:
       - name: Build driver module
         run: |
           set -e
-          grep -rn "rtw_mgnt_tx_handler" core/ include/ os_dep/ || true
+          grep -E "CONFIG_IOCTL_CFG80211|CONFIG_RTW_CFG80211|WEXT|wireless_send_event" Makefile os_dep/linux/ioctl_cfg80211.c || true
           if grep -q "CONFIG_RTL8710B" Makefile; then
             sed -i -E 's/^(CONFIG_RTL8710B\s*\??=).*/\1y/' Makefile
           fi
@@ -79,8 +79,6 @@ jobs:
             USER_EXTRA_CFLAGS="-DCONFIG_LITTLE_ENDIAN -DODM_ENDIAN_TYPE=1" \
             KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
-
-          ls -la core/rtw_mlme_ext.o os_dep/linux/ioctl_cfg80211.o || true
 
       - name: Upload artifacts
         if: always()
