@@ -70,7 +70,7 @@ jobs:
       - name: Build driver module
         run: |
           set -e
-          grep -E "CONFIG_IOCTL_CFG80211|CONFIG_RTW_CFG80211|WEXT|wireless_send_event" Makefile os_dep/linux/ioctl_cfg80211.c || true
+          grep -n -C 8 -E "CONFIG_IOCTL_CFG80211|ioctl_cfg80211\.o" Makefile || true
           if grep -q "CONFIG_RTL8710B" Makefile; then
             sed -i -E 's/^(CONFIG_RTL8710B\s*\??=).*/\1y/' Makefile
           fi
