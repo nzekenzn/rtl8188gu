@@ -1917,7 +1917,7 @@ ifneq (,$(wildcard $(MODDESTDIR)realtek))
 endif
 ifneq (,$(wildcard $(MODDESTDIR)rtl*))
 	@tar cPf $(MODDESTDIR)../backup_rtlwifi_driver.tar $(wildcard $(MODDESTDIR)rtl*)
-	@rm -fr $(MODDESTDIR)rtl*)
+	@rm -fr $(MODDESTDIR)rtl*
 endif
 	@/sbin/depmod -a ${KVER}
 	@echo "Please reboot your system"
@@ -1962,11 +1962,3 @@ clean:
 	rm -fr .tmp_versions
 	rm -fr .cache.mk
 endif
-```[cite: 1]
-
-<Steps>
-  <Step subtitle="GitHub (Makefile)" title="Замените Makefile в репозитории и запустите сборку">
-    Вставьте этот текст в `Makefile` в корне репозитория, сохраните изменения и дождитесь завершения сборки в GitHub Actions.
-    *Verification:* сборка завершится без ошибок и сформирует новый артефакт с `8188gu.ko`[cite: 1].
-  </Step>
-</Steps>
