@@ -59,13 +59,16 @@ jobs:
 
           KSRC=/tmp/work/ksrc
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" multi_v7_defconfig
-          ./scripts/config --file "$KSRC/.config" \
+          "$KSRC/scripts/config" --file "$KSRC/.config" \
             -d SMP \
-            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e MAC80211 \
-            2>/dev/null || true
+            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e MAC80211
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
-          grep -E "^(# )?CONFIG_SMP" "$KSRC/.config"
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" modules_prepare -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
+
+          sed -i 's/^CONFIG_SMP=y/# CONFIG_SMP is not set/' "$KSRC/.config"
+          sed -i 's/^CONFIG_SMP_ON_UP=y/# CONFIG_SMP_ON_UP is not set/' "$KSRC/.config"
+          grep -E "^(# )?CONFIG_SMP" "$KSRC/.config" || true
+
+          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" prepare scripts -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
 
       - name: Build driver module
         run: |
