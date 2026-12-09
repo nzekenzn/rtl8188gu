@@ -29,15 +29,8 @@ jobs:
           find /tmp/work/tc/extracted -maxdepth 3 -type f \( -name "*.tgz" -o -name "*.tar.gz" -o -name "*.tar.xz" -o -name "*.tar.bz2" \) \
             -exec sh -c 'tar -xf "$1" -C /tmp/work/tc/extracted' _ {} \;
 
-          echo "=== All files inside extracted (up to depth 4) ==="
-          find /tmp/work/tc/extracted -maxdepth 4 | tee /tmp/work/tc_tree.txt
-
-          echo "=== All *gcc* binaries ==="
-          find /tmp/work/tc/extracted -type f -name "*gcc*" | tee /tmp/work/gcc_list.txt
-
-          GCC_BIN=$(grep -E "/(arm-[a-z0-9_.-]+-)?gcc$" /tmp/work/gcc_list.txt | head -n 1 || true)
-          [ -z "$GCC_BIN" ] && GCC_BIN=$(head -n 1 /tmp/work/gcc_list.txt || true)
-          echo "Selected GCC_BIN: ${GCC_BIN:-NOT_FOUND}"
+          GCC_BIN=$(find /tmp/work/tc/extracted -type f -name "*gcc*" | grep -E "/(arm-[a-z0-9_.-]+-)?gcc$" | head -n 1 || true)
+          [ -z "$GCC_BIN" ] && GCC_BIN=$(find /tmp/work/tc/extracted -type f -name "*gcc*" | head -n 1 || true)
           test -n "$GCC_BIN"
 
           GCC_DIR=$(dirname "$GCC_BIN")
@@ -60,13 +53,15 @@ jobs:
           KSRC=/tmp/work/ksrc
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" multi_v7_defconfig
           "$KSRC/scripts/config" --file "$KSRC/.config" \
-            -d SMP \
-            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e MAC80211
+            -d SMP -d ARM_UNWIND -d MODVERSIONS \
+            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 
           sed -i 's/^CONFIG_SMP=y/# CONFIG_SMP is not set/' "$KSRC/.config"
           sed -i 's/^CONFIG_SMP_ON_UP=y/# CONFIG_SMP_ON_UP is not set/' "$KSRC/.config"
-          grep -E "^(# )?CONFIG_SMP" "$KSRC/.config" || true
+          sed -i 's/^CONFIG_ARM_UNWIND=y/# CONFIG_ARM_UNWIND is not set/' "$KSRC/.config"
+          sed -i 's/^CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$KSRC/.config"
+          grep -E "^(# )?CONFIG_(SMP|ARM_UNWIND|MODVERSIONS)" "$KSRC/.config" || true
 
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" prepare scripts -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
 
@@ -78,7 +73,7 @@ jobs:
           fi
 
           make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" KSRC="/tmp/work/ksrc" \
-            KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function" \
+            KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
 
       - name: Upload artifacts
@@ -88,6 +83,5 @@ jobs:
           name: openipc-8188gu-ko
           path: |
             **/*.ko
-            /tmp/work/*.txt
             /tmp/work/*.log
           if-no-files-found: warn
