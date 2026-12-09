@@ -63,7 +63,9 @@ jobs:
           sed -i 's/^CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$KSRC/.config"
           grep -E "^(# )?CONFIG_(SMP|ARM_UNWIND|MODVERSIONS)" "$KSRC/.config" || true
 
-          make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" prepare scripts -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
+          # Fix bison multiple definition of yylloc in linux 4.9 scripts/dtc
+          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' "$KSRC/scripts/dtc/dtc-lexer.lex.c" 2>/dev/null || true
+          HOSTCFLAGS="-fcommon" make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" prepare scripts -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
 
       - name: Build driver module
         run: |
@@ -73,6 +75,7 @@ jobs:
           fi
 
           make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" KSRC="/tmp/work/ksrc" \
+            USER_EXTRA_CFLAGS="-DCONFIG_LITTLE_ENDIAN -DODM_ENDIAN_TYPE=1" \
             KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
 
