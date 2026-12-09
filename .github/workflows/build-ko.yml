@@ -25,7 +25,6 @@ jobs:
           curl -fsSL "https://github.com/OpenIPC/toolchains/releases/download/v1/arm-himix100-linux.tgz" \
             -o /tmp/work/tc/tc.archive
 
-          # Распаковываем внешний и возможный вложенный tar/tgz/tar.bz2
           tar -xzf /tmp/work/tc/tc.archive -C /tmp/work/tc/extracted 2>/dev/null || true
           find /tmp/work/tc/extracted -maxdepth 3 -type f \( -name "*.tgz" -o -name "*.tar.gz" -o -name "*.tar.xz" -o -name "*.tar.bz2" \) \
             -exec sh -c 'tar -xf "$1" -C /tmp/work/tc/extracted' _ {} \;
@@ -61,9 +60,11 @@ jobs:
           KSRC=/tmp/work/ksrc
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" multi_v7_defconfig
           ./scripts/config --file "$KSRC/.config" \
+            -d SMP \
             -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e MAC80211 \
             2>/dev/null || true
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+          grep -E "^(# )?CONFIG_SMP" "$KSRC/.config"
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" modules_prepare -j"$(nproc)" 2>&1 | tee /tmp/work/prep.log
 
       - name: Build driver module
