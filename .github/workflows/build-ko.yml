@@ -80,7 +80,7 @@ jobs:
             KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
 
-          ls -la core/rtw_mlme_ext.o || true
+          ls -la core/rtw_mlme_ext.o os_dep/linux/ioctl_cfg80211.o || true
 
       - name: Upload artifacts
         if: always()
