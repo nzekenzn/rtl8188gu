@@ -54,14 +54,14 @@ jobs:
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" multi_v7_defconfig
           "$KSRC/scripts/config" --file "$KSRC/.config" \
             -d SMP -d ARM_UNWIND -d MODVERSIONS \
-            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211
+            -e MODULES -e MODULE_UNLOAD -e USB -e USB_SUPPORT -e NET -e WIRELESS -e CFG80211 -e CFG80211_WEXT -e WEXT_CORE
           make -C "$KSRC" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 
           sed -i 's/^CONFIG_SMP=y/# CONFIG_SMP is not set/' "$KSRC/.config"
           sed -i 's/^CONFIG_SMP_ON_UP=y/# CONFIG_SMP_ON_UP is not set/' "$KSRC/.config"
           sed -i 's/^CONFIG_ARM_UNWIND=y/# CONFIG_ARM_UNWIND is not set/' "$KSRC/.config"
           sed -i 's/^CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$KSRC/.config"
-          grep -E "^(# )?CONFIG_(SMP|ARM_UNWIND|MODVERSIONS)" "$KSRC/.config" || true
+          grep -E "^(# )?CONFIG_(SMP|ARM_UNWIND|MODVERSIONS|CFG80211|CFG80211_WEXT|WEXT_CORE)" "$KSRC/.config" || true
 
           # Fix bison multiple definition of yylloc in linux 4.9 scripts/dtc
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' "$KSRC/scripts/dtc/dtc-lexer.lex.c" 2>/dev/null || true
@@ -70,15 +70,21 @@ jobs:
       - name: Build driver module
         run: |
           set -e
-          grep -n -C 8 -E "CONFIG_IOCTL_CFG80211|ioctl_cfg80211\.o" Makefile || true
           if grep -q "CONFIG_RTL8710B" Makefile; then
             sed -i -E 's/^(CONFIG_RTL8710B\s*\??=).*/\1y/' Makefile
           fi
+          if grep -q "CONFIG_IOCTL_CFG80211" Makefile; then
+            sed -i -E 's/^(CONFIG_IOCTL_CFG80211\s*\??=).*/\1y/' Makefile
+          fi
 
           make -C "$PWD" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" KSRC="/tmp/work/ksrc" \
-            USER_EXTRA_CFLAGS="-DCONFIG_LITTLE_ENDIAN -DODM_ENDIAN_TYPE=1" \
+            CONFIG_IOCTL_CFG80211=y \
+            USER_EXTRA_CFLAGS="-DCONFIG_LITTLE_ENDIAN -DODM_ENDIAN_TYPE=1 -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT" \
             KCFLAGS="-Wno-error -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-unused-variable -Wno-unused-function -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             -j"$(nproc)" 2>&1 | tee /tmp/work/build.log
+
+          ls -la os_dep/linux/ioctl_cfg80211.o 8188gu.ko || true
+          "${CROSS_COMPILE}nm" -u 8188gu.ko 2>/dev/null | grep -E "rtw_mgnt_tx_handler|wireless_send_event" || true
 
       - name: Upload artifacts
         if: always()
